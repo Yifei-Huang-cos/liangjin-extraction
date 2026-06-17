@@ -1,0 +1,148 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+html,body { width:100%; height:100%; overflow:hidden; background:#000;
+  font-family:'Microsoft YaHei',sans-serif; user-select:none; }
+canvas { display:block; }
+
+/* 准星 */
+#crosshair { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  width:40px; height:40px; pointer-events:none; z-index:10; }
+.ch-line { position:absolute; background:rgba(0,255,160,0.8); box-shadow:0 0 3px #000; }
+
+/* 受击红屏 */
+#hurt { position:fixed; inset:0; pointer-events:none; z-index:9;
+  box-shadow:inset 0 0 160px 40px rgba(200,0,0,0); transition:box-shadow .25s; }
+
+/* HUD 左下：血量护甲 */
+#vitals { position:fixed; left:16px; bottom:16px; z-index:12; width:240px; color:#fff; }
+.bar { height:16px; border-radius:3px; background:rgba(0,0,0,.55); border:1px solid rgba(255,255,255,.25);
+  overflow:hidden; margin-bottom:6px; position:relative; }
+.bar > i { display:block; height:100%; transition:width .15s; }
+.bar > span { position:absolute; inset:0; font-size:11px; line-height:16px; text-align:center;
+  text-shadow:0 0 3px #000; letter-spacing:1px; }
+#hpFill { background:linear-gradient(90deg,#e53935,#ff7043); }
+#apFill { background:linear-gradient(90deg,#1e88e5,#4fc3f7); }
+
+/* HUD 右下：武器弹药 */
+#weaponHud { position:fixed; right:16px; bottom:16px; z-index:12; color:#fff; text-align:right;
+  background:rgba(0,0,0,.5); padding:8px 14px; border-radius:6px; min-width:170px; }
+#weaponHud .wname { font-size:15px; color:#ffd54f; }
+#weaponHud .ammo { font-size:28px; font-weight:bold; }
+#weaponHud .ammo small { font-size:15px; color:#aaa; }
+#weaponHud .reloading { color:#ff7043; font-size:13px; }
+
+/* 顶部状态条 */
+#topbar { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:12;
+  display:flex; gap:18px; color:#fff; font-size:13px; background:rgba(0,0,0,.55);
+  padding:8px 18px; border-radius:8px; align-items:center; }
+#topbar b { color:#ffd54f; }
+#alertTag { padding:2px 10px; border-radius:10px; font-weight:bold; }
+
+/* 小地图 */
+#minimap { position:fixed; top:10px; right:10px; width:190px; height:190px; z-index:12;
+  background:rgba(0,0,0,.7); border:1px solid rgba(255,255,255,.3); border-radius:4px; }
+
+/* 任务面板 */
+#tasks { position:fixed; top:210px; right:10px; width:190px; z-index:12;
+  background:rgba(0,0,0,.55); border-radius:6px; padding:8px 10px; color:#fff; font-size:12px; }
+#tasks h4 { color:#ffd54f; font-size:12px; margin-bottom:5px; }
+#tasks .t { margin:3px 0; line-height:1.4; color:#cfe0f0; }
+#tasks .t.done { color:#66bb6a; text-decoration:line-through; }
+
+/* 瞄准镜（狙击开镜） */
+#scope { position:fixed; inset:0; z-index:11; display:none; pointer-events:none; }
+#scope .v { position:absolute; top:0; left:50%; width:1px; height:100%; background:rgba(40,70,40,.7); transform:translateX(-.5px); }
+#scope .h { position:absolute; left:0; top:50%; width:100%; height:1px; background:rgba(40,70,40,.7); }
+#scope .dot{ position:absolute; top:50%; left:50%; width:4px; height:4px; margin:-2px; border-radius:50%; background:#163016; }
+#scope .ring{ position:absolute; top:50%; left:50%; width:78vh; height:78vh; margin:-39vh 0 0 -39vh;
+  border-radius:50%; box-shadow:0 0 0 100vmax #000, inset 0 0 0 3px rgba(90,120,90,.7); }
+/* 命中标记 */
+#hitmarker { position:fixed; top:50%; left:50%; z-index:11; width:22px; height:22px;
+  transform:translate(-50%,-50%); opacity:0; pointer-events:none; color:#fff; }
+#hitmarker::before,#hitmarker::after { content:''; position:absolute; left:10px; top:3px; width:2px; height:16px; background:currentColor; }
+#hitmarker::before { transform:rotate(45deg); } #hitmarker::after { transform:rotate(-45deg); }
+#hitmarker.show { animation:hm .3s ease-out; }
+@keyframes hm { 0%{opacity:1;transform:translate(-50%,-50%) scale(1.4)} 100%{opacity:0;transform:translate(-50%,-50%) scale(1)} }
+#gearTxt { font-size:12px; color:#9ccc65; margin-top:4px; }
+
+/* 中央交互提示 */
+#prompt { position:fixed; top:58%; left:50%; transform:translateX(-50%); z-index:12;
+  color:#fff; font-size:15px; background:rgba(0,0,0,.7); padding:8px 16px; border-radius:6px;
+  display:none; text-align:center; }
+#prompt .pbar { width:220px; height:8px; background:#333; border-radius:4px; margin-top:6px; overflow:hidden; }
+#prompt .pbar > i { display:block; height:100%; width:0; background:#4fc3f7; }
+
+/* 撤离进度 */
+#extract { position:fixed; top:40%; left:50%; transform:translate(-50%,-50%); z-index:12;
+  color:#fff; text-align:center; display:none; }
+#extract .big { font-size:22px; color:#66bb6a; text-shadow:0 0 8px #000; }
+#extract .ebar { width:300px; height:14px; background:#222; border:1px solid #555; border-radius:7px;
+  margin:10px auto 0; overflow:hidden; }
+#extract .ebar > i { display:block; height:100%; width:0; background:linear-gradient(90deg,#43a047,#9ccc65); }
+
+/* 击杀飘字 */
+#killfeed { position:fixed; top:70px; right:16px; z-index:12; color:#fff; text-align:right;
+  font-size:13px; }
+#killfeed div { background:rgba(0,0,0,.5); padding:3px 8px; border-radius:4px; margin-bottom:4px;
+  animation:fade 4s forwards; }
+@keyframes fade { 0%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+
+/* 背包面板 */
+#inv { position:fixed; inset:0; z-index:15; background:rgba(0,0,0,.82); color:#fff;
+  display:none; padding:60px 80px; }
+#inv h2 { color:#4fc3f7; margin-bottom:14px; }
+#inv .row { display:flex; justify-content:space-between; padding:6px 12px; border-bottom:1px solid #333; }
+#inv .meta { margin:14px 0; font-size:15px; }
+#invList { max-height:60vh; overflow:auto; }
+
+/* 提示弹幕（拾取/系统） */
+#toast { position:fixed; left:50%; top:46%; transform:translateX(-50%); z-index:13;
+  color:#fff; font-size:14px; text-align:center; pointer-events:none; }
+#toast div { background:rgba(0,0,0,.5); padding:4px 10px; border-radius:4px; margin-bottom:4px;
+  animation:fade 2.5s forwards; }
+
+/* 开始 / 结算 */
+#overlay { position:fixed; inset:0; z-index:30; background:rgba(8,12,18,.92); color:#fff;
+  display:none; align-items:center; justify-content:center; flex-direction:column; cursor:pointer;
+  text-align:center; line-height:1.9; }
+#overlay h1 { font-size:30px; color:#4fc3f7; margin-bottom:10px; }
+#overlay .key { background:#333; padding:2px 8px; border-radius:3px; border:1px solid #555; margin:0 2px; }
+#overlay .stat { color:#ffd54f; font-size:18px; }
+#overlay .go { margin-top:18px; color:#66bb6a; font-size:18px; }
+#overlay .sub { color:#9fb3c8; font-size:13px; max-width:560px; }
+
+/* 局外大厅 */
+body:not(.raid) #vitals, body:not(.raid) #weaponHud, body:not(.raid) #minimap,
+body:not(.raid) #topbar, body:not(.raid) #crosshair, body:not(.raid) #killfeed,
+body:not(.raid) #tasks, body:not(.raid) #hurt, body:not(.raid) #scope,
+body:not(.raid) #hitmarker { display:none !important; }
+#lobby { position:fixed; inset:0; z-index:40; overflow:auto; display:none;
+  background:radial-gradient(120% 120% at 50% 0%,#16263a,#0b121c 70%); color:#e8eef5; }
+.lobby-wrap { max-width:1080px; margin:0 auto; padding:28px 24px 60px; }
+.lobby-wrap h1 { color:#4fc3f7; font-size:26px; margin-bottom:14px; }
+.lobby-wrap h3 { color:#ffd54f; font-size:15px; margin-bottom:8px; }
+.banner { background:rgba(255,255,255,.08); border-left:3px solid #4fc3f7; padding:8px 12px;
+  border-radius:4px; margin-bottom:16px; font-size:14px; }
+.cols { display:grid; grid-template-columns:1fr 1fr 1.1fr; gap:16px; }
+.panel { background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.1);
+  border-radius:8px; padding:16px; }
+.panel .money { color:#9ccc65; font-size:20px; font-weight:bold; margin-bottom:4px; }
+.panel .stash { color:#bcd3ea; font-size:13px; margin:4px 0; line-height:1.6; }
+.shoplist { display:flex; flex-direction:column; gap:6px; }
+button.shop { background:#1f3550; color:#e8eef5; border:1px solid #2d4d70; border-radius:5px;
+  padding:8px 10px; text-align:left; cursor:pointer; font-size:13px; }
+button.shop:hover { background:#284766; }
+button.shop small { color:#8fa6bd; }
+.lbl { color:#8fa6bd; font-size:12px; margin:10px 0 4px; }
+.opts { display:flex; flex-wrap:wrap; gap:6px; }
+button.opt { background:#24344a; color:#cfe0f0; border:1px solid #35506e; border-radius:5px;
+  padding:6px 12px; cursor:pointer; font-size:13px; }
+button.opt.on { background:#1976d2; border-color:#4fc3f7; color:#fff; font-weight:bold; }
+button.opt:disabled { opacity:.4; cursor:not-allowed; }
+button.deploy { margin-top:18px; width:100%; background:linear-gradient(90deg,#2e7d32,#43a047);
+  color:#fff; border:none; border-radius:6px; padding:14px; font-size:17px; font-weight:bold; cursor:pointer; }
+button.deploy:hover { filter:brightness(1.1); }
+.hint { color:#7e93a8; font-size:12px; margin-top:18px; line-height:1.7; }
+
+/* 护甲耐久条（维修台） */
+.durbar { height:8px; border-radius:3px; background:rgba(0,0,0,.5); overflow:hidden; margin:2px 0 6px; }
+.durbar > i { display:block; height:100%; background:linear-gradient(90deg,#1e88e5,#4fc3f7); }

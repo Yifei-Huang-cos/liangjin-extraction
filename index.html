@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>凉津 搜打撤 V7 — 超自然行动</title>
+<link rel="stylesheet" href="styles/style.css">
+</head>
+<body>
+
+<div id="crosshair"></div>
+<div id="scope"><div class="v"></div><div class="h"></div><div class="dot"></div><div class="ring"></div></div>
+<div id="hitmarker"></div>
+<div id="hurt"></div>
+
+<div id="topbar">
+  <div>凉津 搜打撤 <b id="rezTime">--:--</b></div>
+  <div>携带价值 <b id="carry">0</b></div>
+  <div>已撤离 <b id="banked">0</b></div>
+  <div>据点警戒 <span id="alertTag" style="background:#2e7d32">平静</span></div>
+</div>
+
+<div id="vitals">
+  <div class="bar"><i id="hpFill" style="width:100%"></i><span id="hpTxt">HP 100</span></div>
+  <div class="bar"><i id="apFill" style="width:100%"></i><span id="apTxt">护甲 40</span></div>
+</div>
+
+<div id="weaponHud">
+  <div class="wname" id="wName">步枪</div>
+  <div class="ammo"><span id="magTxt">30</span><small> / <span id="resTxt">120</span></small></div>
+  <div class="reloading" id="reloadTxt" style="visibility:hidden">换弹中…</div>
+  <div id="gearTxt">手雷 G ×0 · 医疗 H ×0 · 修甲 B ×0</div>
+</div>
+
+<canvas id="minimap" width="190" height="190"></canvas>
+
+<div id="tasks"></div>
+
+<div id="prompt"><div id="promptTxt"></div><div class="pbar"><i id="promptBar"></i></div></div>
+<div id="extract"><div class="big" id="extractTxt">撤离中…</div><div class="ebar"><i id="extractBar"></i></div></div>
+
+<div id="killfeed"></div>
+<div id="toast"></div>
+
+<div id="inv">
+  <h2>背包 / Inventory</h2>
+  <div class="meta">总价值：<b id="invValue">0</b> &nbsp;|&nbsp; 负重：<b id="invWeight">0</b> / 40 &nbsp;|&nbsp; 绷带/医疗：<b id="invMeds">0</b></div>
+  <div id="invList"></div>
+  <div style="margin-top:16px;color:#9fb3c8">按 <span class="key">Tab</span> 关闭。撤离后这些物资将入账。</div>
+</div>
+
+<div id="lobby"></div>
+
+<div id="overlay">
+  <h1>凉津 搜打撤 V7 · 超自然行动</h1>
+  <div>提取式射击：<b>搜刮物资 → 交火 → 活着撤离</b>。阵亡将丢失携带物资。</div>
+  <div style="margin-top:10px">
+    <span class="key">WASD</span> 移动 ·
+    <span class="key">鼠标</span> 视角 ·
+    <span class="key">左键</span> 开火 ·
+    <span class="key">R</span> 换弹 ·
+    <span class="key">Shift</span> 跑
+  </div>
+  <div>
+    <span class="key">E</span> 搜刮/撤离(长按) ·
+    <span class="key">1/2/3</span> 步枪/手枪/匕首 ·
+    <span class="key">H</span> 治疗 ·
+    <span class="key">B</span> 修甲 ·
+    <span class="key">Tab</span> 背包 ·
+    <span class="key">V</span> 视角
+  </div>
+  <div class="sub" style="margin-top:14px">目标：搜刮黄(普通)/橙(中级)/紫(稀有)物资点，击杀据点 Boss 掉落史诗物资，前往绿色「出」或红色「撤」撤离点长按 E 撤离。枪声会升高据点警戒，触发增援。</div>
+  <div class="go" id="goTxt">点击此处开始</div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>凉津 搜打撤 V5 - 3D地图</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { overflow: hidden; background: #000; }
+canvas { display: block; }
+#hud {
+  position: fixed; top: 10px; left: 10px; color: #fff;
+  font-family: 'Microsoft YaHei', sans-serif; font-size: 14px;
+  background: rgba(0,0,0,0.6); padding: 10px 15px; border-radius: 6px;
+  pointer-events: none; z-index: 10; line-height: 1.6;
+}
+#crosshair {
+  position: fixed; top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 20px; height: 20px; pointer-events: none; z-index: 10;
+}
+#crosshair::before, #crosshair::after {
+  content: ''; position: absolute; background: rgba(255,255,255,0.7);
+}
+#crosshair::before { width: 2px; height: 20px; left: 9px; top: 0; }
+#crosshair::after { width: 20px; height: 2px; left: 0; top: 9px; }
+#minimap {
+  position: fixed; bottom: 10px; right: 10px;
+  width: 200px; height: 200px;
+  background: rgba(0,0,0,0.7); border: 1px solid rgba(255,255,255,0.3);
+  border-radius: 4px; z-index: 10; pointer-events: none;
+}
+#instructions {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  color: #fff; font-family: 'Microsoft YaHei', sans-serif; font-size: 16px;
+  background: rgba(0,0,0,0.85); padding: 30px 40px; border-radius: 10px;
+  text-align: center; z-index: 20; cursor: pointer; line-height: 2;
+}
+#instructions h2 { font-size: 22px; margin-bottom: 15px; color: #4fc3f7; }
+#instructions .key { background: #333; padding: 2px 8px; border-radius: 3px; border: 1px solid #555; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div>凉津 搜打撤 V5</div>
+  <div id="viewMode">视角：第一人称</div>
+  <div id="posInfo">位置：0, 0</div>
+  <div id="areaInfo">区域：-</div>
+</div>
+
+<div id="crosshair"></div>
+
+<canvas id="minimap"></canvas>
+
+<div id="instructions" onclick="startGame()">
+  <h2>凉津 搜打撤 V5 - 3D地图</h2>
+  <div><span class="key">W A S D</span> 移动</div>
+  <div><span class="key">鼠标</span> 控制视角</div>
+  <div><span class="key">V</span> 切换视角（第一人称/第三人称俯视）</div>
+  <div><span class="key">Shift</span> 加速跑</div>
+  <div style="margin-top: 15px; color: #4fc3f7;">点击此处开始游戏</div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============ 全局变量 ============
+let scene, camera, renderer, player, minimapCtx;
+let isFirstPerson = true;
+let isLocked = false;
+let yaw = 0, pitch = 0;
+const keys = {};
+const WALL_HEIGHT = 4;
+const WALL_THICKNESS = 0.4;
+const PLAYER_HEIGHT = 1.8;
+const PLAYER_RADIUS = 0.35;
+const MOVE_SPEED = 8;
+const RUN_SPEED = 14;
+const walls = []; // 用于碰撞检测的墙壁 bounding box 列表
+
+// ============ 地图数据 ============
+// 基于示意图，地图整体约 260m x 200m
+// 坐标系：x 向右，z 向下（从俯视角看）
+// 原点设在地图左上角
+
+// 区域定义 [x, z, w, h, color, name]
+const areas = [
+  // 安全C区 - 左中部（绿色调）
+  { x: 0, z: 60, w: 65, h: 70, color: 0xd4edda, name: '安全C区' },
+  // 极危F区 - 右下部（紫色调）
+  { x: 130, z: 90, w: 130, h: 110, color: 0xe8d5f5, name: '极危F区' },
+  // 默认区域
+];
+
+// 建筑/房间定义
+function buildMapWalls() {
+  const wallDefs = [];
+
+  // ===== 外墙 =====
+  // 地图边界约 260 x 200
+  const MW = 260, MH = 200;
+
+  // 顶部外墙（有缺口作为北门）
+  wallDefs.push({ x1: 0, z1: 0, x2: 80, z2: 0 });      // 北墙左段
+  wallDefs.push({ x1: 90, z1: 0, x2: 140, z2: 0 });     // 北墙中段
+  wallDefs.push({ x1: 150, z1: 0, x2: 200, z2: 0 });    // 北墙右段1
+  wallDefs.push({ x1: 210, z1: 0, x2: MW, z2: 0 });     // 北墙右段2
+
+  // 底部外墙（有缺口作为南门）
+  wallDefs.push({ x1: 0, z1: MH, x2: 60, z2: MH });
+  wallDefs.push({ x1: 70, z1: MH, x2: 120, z2: MH });
+  wallDefs.push({ x1: 130, z1: MH, x2: MW, z2: MH });
+
+  // 左侧外墙（有缺口作为出入口）
+  wallDefs.push({ x1: 0, z1: 0, x2: 0, z2: 55 });
+  wallDefs.push({ x1: 0, z1: 65, x2: 0, z2: 130 });
+  wallDefs.push({ x1: 0, z1: 140, x2: 0, z2: MH });
+
+  // 右侧外墙（有缺口作为出入口）
+  wallDefs.push({ x1: MW, z1: 0, x2: MW, z2: 60 });
+  wallDefs.push({ x1: MW, z1: 70, x2: MW, z2: 140 });
+  wallDefs.push({ x1: MW, z1: 150, x2: MW, z2: MH });
+
+  // ===== B1区域 - 左上角 =====
+  // B1外墙
+  wallDefs.push({ x1: 10, z1: 10, x2: 55, z2: 10 });   // 上
+  wallDefs.push({ x1: 10, z1: 10, x2: 10, z2: 50 });   // 左
+  wallDefs.push({ x1: 55, z1: 10, x2: 55, z2: 35 });   // 右上
+  wallDefs.push({ x1: 55, z1: 42, x2: 55, z2: 50 });   // 右下（门缺口）
+  wallDefs.push({ x1: 10, z1: 50, x2: 40, z2: 50 });   // 下左
+  wallDefs.push({ x1: 47, z1: 50, x2: 55, z2: 50 });   // 下右（门缺口）
+  // B1内部分隔
+  wallDefs.push({ x1: 30, z1: 10, x2: 30, z2: 35 });   // 竖墙
+  wallDefs.push({ x1: 10, z1: 30, x2: 25, z2: 30 });   // 横墙
+
+  // ===== 仓库区域 - 上中 =====
+  wallDefs.push({ x1: 70, z1: 15, x2: 120, z2: 15 });
+  wallDefs.push({ x1: 70, z1: 15, x2: 70, z2: 50 });
+  wallDefs.push({ x1: 120, z1: 15, x2: 120, z2: 50 });
+  wallDefs.push({ x1: 70, z1: 50, x2: 90, z2: 50 });   // 下墙左（门缺口）
+  wallDefs.push({ x1: 97, z1: 50, x2: 120, z2: 50 });  // 下墙右
+  // 仓库内部
+  wallDefs.push({ x1: 95, z1: 15, x2: 95, z2: 40 });
+  wallDefs.push({ x1: 80, z1: 33, x2: 90, z2: 33 });
+
+  // ===== D1 Boss楼 - 中部 =====
+  wallDefs.push({ x1: 95, z1: 55, x2: 140, z2: 55 });   // 上
+  wallDefs.push({ x1: 95, z1: 55, x2: 95, z2: 95 });    // 左
+  wallDefs.push({ x1: 140, z1: 55, x2: 140, z2: 70 });  // 右上
+  wallDefs.push({ x1: 140, z1: 77, x2: 140, z2: 95 });  // 右下（门缺口）
+  wallDefs.push({ x1: 95, z1: 95, x2: 115, z2: 95 });   // 下左
+  wallDefs.push({ x1: 122, z1: 95, x2: 140, z2: 95 });  // 下右（Boss入口门缺口）
+  // Boss楼内部
+  wallDefs.push({ x1: 115, z1: 55, x2: 115, z2: 80 });
+  wallDefs.push({ x1: 105, z1: 75, x2: 115, z2: 75 });
+
+  // ===== D2医院 - 中右 =====
+  wallDefs.push({ x1: 150, z1: 55, x2: 195, z2: 55 });
+  wallDefs.push({ x1: 150, z1: 55, x2: 150, z2: 95 });
+  wallDefs.push({ x1: 195, z1: 55, x2: 195, z2: 95 });
+  wallDefs.push({ x1: 150, z1: 95, x2: 170, z2: 95 });
+  wallDefs.push({ x1: 177, z1: 95, x2: 195, z2: 95 });
+  // 医院内部
+  wallDefs.push({ x1: 170, z1: 55, x2: 170, z2: 80 });
+  wallDefs.push({ x1: 150, z1: 75, x2: 165, z2: 75 });
+  wallDefs.push({ x1: 180, z1: 70, x2: 195, z2: 70 });
+
+  // ===== E1检查站 - 右中 =====
+  wallDefs.push({ x1: 200, z1: 55, x2: 245, z2: 55 });
+  wallDefs.push({ x1: 200, z1: 55, x2: 200, z2: 95 });
+  wallDefs.push({ x1: 245, z1: 55, x2: 245, z2: 95 });
+  wallDefs.push({ x1: 200, z1: 95, x2: 220, z2: 95 });
+  wallDefs.push({ x1: 227, z1: 95, x2: 245, z2: 95 });
+  // 检查站内部
+  wallDefs.push({ x1: 220, z1: 65, x2: 220, z2: 90 });
+  wallDefs.push({ x1: 210, z1: 75, x2: 220, z2: 75 });
+
+  // ===== C2安全屋 - 左中 =====
+  wallDefs.push({ x1: 20, z1: 100, x2: 55, z2: 100 });
+  wallDefs.push({ x1: 20, z1: 100, x2: 20, z2: 130 });
+  wallDefs.push({ x1: 55, z1: 100, x2: 55, z2: 115 });
+  wallDefs.push({ x1: 55, z1: 122, x2: 55, z2: 130 });
+  wallDefs.push({ x1: 20, z1: 130, x2: 55, z2: 130 });
+
+  // ===== 左下建筑群 =====
+  // 建筑1
+  wallDefs.push({ x1: 10, z1: 85, x2: 40, z2: 85 });
+  wallDefs.push({ x1: 10, z1: 85, x2: 10, z2: 98 });
+  wallDefs.push({ x1: 40, z1: 85, x2: 40, z2: 98 });
+  wallDefs.push({ x1: 10, z1: 98, x2: 25, z2: 98 });
+  wallDefs.push({ x1: 32, z1: 98, x2: 40, z2: 98 });
+  // 内墙
+  wallDefs.push({ x1: 25, z1: 85, x2: 25, z2: 95 });
+
+  // ===== F1港口 - 右下 =====
+  wallDefs.push({ x1: 150, z1: 120, x2: 210, z2: 120 });
+  wallDefs.push({ x1: 150, z1: 120, x2: 150, z2: 165 });
+  wallDefs.push({ x1: 210, z1: 120, x2: 210, z2: 165 });
+  wallDefs.push({ x1: 150, z1: 165, x2: 175, z2: 165 });
+  wallDefs.push({ x1: 182, z1: 165, x2: 210, z2: 165 });
+  // 港口内部
+  wallDefs.push({ x1: 180, z1: 120, x2: 180, z2: 150 });
+  wallDefs.push({ x1: 160, z1: 142, x2: 175, z2: 142 });
+  wallDefs.push({ x1: 190, z1: 135, x2: 210, z2: 135 });
+
+  // ===== F2 Boss屋 - 右下角 =====
+  wallDefs.push({ x1: 218, z1: 120, x2: 250, z2: 120 });
+  wallDefs.push({ x1: 218, z1: 120, x2: 218, z2: 160 });
+  wallDefs.push({ x1: 250, z1: 120, x2: 250, z2: 160 });
+  wallDefs.push({ x1: 218, z1: 160, x2: 235, z2: 160 });
+  wallDefs.push({ x1: 242, z1: 160, x2: 250, z2: 160 });
+
+  // ===== 走廊/通道系统 =====
+  // 中央水平走廊
+  wallDefs.push({ x1: 55, z1: 55, x2: 95, z2: 55 });
+  wallDefs.push({ x1: 55, z1: 65, x2: 80, z2: 65 });
+
+  // 左侧纵向走廊
+  wallDefs.push({ x1: 60, z1: 50, x2: 60, z2: 85 });
+  wallDefs.push({ x1: 68, z1: 50, x2: 68, z2: 85 });
+
+  // 中下走廊
+  wallDefs.push({ x1: 65, z1: 100, x2: 65, z2: 145 });
+  wallDefs.push({ x1: 90, z1: 100, x2: 90, z2: 145 });
+  wallDefs.push({ x1: 65, z1: 145, x2: 90, z2: 145 });
+
+  // 右侧纵向走廊
+  wallDefs.push({ x1: 140, z1: 95, x2: 140, z2: 120 });
+  wallDefs.push({ x1: 148, z1: 95, x2: 148, z2: 120 });
+
+  // ===== 下部额外建筑 =====
+  // 左下搜索区
+  wallDefs.push({ x1: 15, z1: 140, x2: 55, z2: 140 });
+  wallDefs.push({ x1: 15, z1: 140, x2: 15, z2: 175 });
+  wallDefs.push({ x1: 55, z1: 140, x2: 55, z2: 175 });
+  wallDefs.push({ x1: 15, z1: 175, x2: 35, z2: 175 });
+  wallDefs.push({ x1: 42, z1: 175, x2: 55, z2: 175 });
+  wallDefs.push({ x1: 35, z1: 150, x2: 35, z2: 170 });
+
+  // 中下建筑
+  wallDefs.push({ x1: 95, z1: 140, x2: 130, z2: 140 });
+  wallDefs.push({ x1: 95, z1: 140, x2: 95, z2: 170 });
+  wallDefs.push({ x1: 130, z1: 140, x2: 130, z2: 170 });
+  wallDefs.push({ x1: 95, z1: 170, x2: 110, z2: 170 });
+  wallDefs.push({ x1: 117, z1: 170, x2: 130, z2: 170 });
+
+  // ===== 散落的掩体/小墙 =====
+  wallDefs.push({ x1: 75, z1: 75, x2: 85, z2: 75 });
+  wallDefs.push({ x1: 80, z1: 110, x2: 80, z2: 120 });
+  wallDefs.push({ x1: 110, z1: 105, x2: 125, z2: 105 });
+  wallDefs.push({ x1: 160, z1: 105, x2: 160, z2: 115 });
+  wallDefs.push({ x1: 195, z1: 100, x2: 210, z2: 100 });
+  wallDefs.push({ x1: 230, z1: 100, x2: 230, z2: 115 });
+
+  return wallDefs;
+}
+
+// ============ 初始化 ============
+function init() {
+  // 场景
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87ceeb);
+  scene.fog = new THREE.Fog(0x87ceeb, 80, 250);
+
+  // 渲染器
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  // 摄像机
+  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+
+  // 光照
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+  scene.add(ambientLight);
+
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  dirLight.position.set(130, 80, -50);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.set(2048, 2048);
+  dirLight.shadow.camera.left = -150;
+  dirLight.shadow.camera.right = 150;
+  dirLight.shadow.camera.top = 150;
+  dirLight.shadow.camera.bottom = -150;
+  scene.add(dirLight);
+
+  // 地面
+  createGround();
+  // 区域地面
+  createAreas();
+  // 墙壁
+  createWalls();
+  // 标记点
+  createMarkers();
+  // 玩家
+  createPlayer();
+  // 小地图
+  setupMinimap();
+
+  // 事件
+  window.addEventListener('resize', onResize);
+  document.addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyV') toggleView(); });
+  document.addEventListener('keyup', e => { keys[e.code] = false; });
+  document.addEventListener('mousemove', onMouseMove);
+  document.addEventListener('pointerlockchange', () => {
+    isLocked = document.pointerLockElement === renderer.domElement;
+    document.getElementById('instructions').style.display = isLocked ? 'none' : 'block';
+  });
+
+  window.startGame = () => {
+    renderer.domElement.requestPointerLock();
+  };
+
+  animate();
+}
+
+// ============ 地面 ============
+function createGround() {
+  const geo = new THREE.PlaneGeometry(300, 240);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xc0c0b0,
+    roughness: 0.9
+  });
+  const ground = new THREE.Mesh(geo, mat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(130, 0, 100);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // 地面网格辅助线
+  const grid = new THREE.GridHelper(300, 60, 0x999999, 0xbbbbbb);
+  grid.position.set(130, 0.01, 100);
+  grid.material.opacity = 0.15;
+  grid.material.transparent = true;
+  scene.add(grid);
+}
+
+// ============ 区域 ============
+function createAreas() {
+  areas.forEach(a => {
+    const geo = new THREE.PlaneGeometry(a.w, a.h);
+    const mat = new THREE.MeshStandardMaterial({
+      color: a.color,
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.6
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(a.x + a.w / 2, 0.02, a.z + a.h / 2);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
+}
+
+// ============ 墙壁 ============
+function createWalls() {
+  const wallDefs = buildMapWalls();
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: 0x555555,
+    roughness: 0.7,
+    metalness: 0.1
+  });
+  const bossMat = new THREE.MeshStandardMaterial({
+    color: 0x883333,
+    roughness: 0.6,
+  });
+
+  wallDefs.forEach(def => {
+    const dx = def.x2 - def.x1;
+    const dz = def.z2 - def.z1;
+    const length = Math.sqrt(dx * dx + dz * dz);
+    if (length < 0.1) return;
+
+    const cx = (def.x1 + def.x2) / 2;
+    const cz = (def.z1 + def.z2) / 2;
+    const angle = Math.atan2(dz, dx);
+
+    const geo = new THREE.BoxGeometry(length, WALL_HEIGHT, WALL_THICKNESS);
+    const mat = def.boss ? bossMat : wallMat;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(cx, WALL_HEIGHT / 2, cz);
+    mesh.rotation.y = -angle;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+
+    // 碰撞数据 - 使用 AABB
+    const halfLen = length / 2;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const halfT = WALL_THICKNESS / 2;
+
+    // 计算四个角的 AABB
+    const corners = [
+      { x: cx + cosA * halfLen - sinA * halfT, z: cz + sinA * halfLen + cosA * halfT },
+      { x: cx + cosA * halfLen + sinA * halfT, z: cz + sinA * halfLen - cosA * halfT },
+      { x: cx - cosA * halfLen - sinA * halfT, z: cz - sinA * halfLen + cosA * halfT },
+      { x: cx - cosA * halfLen + sinA * halfT, z: cz - sinA * halfLen - cosA * halfT },
+    ];
+    const xs = corners.map(c => c.x);
+    const zs = corners.map(c => c.z);
+    walls.push({
+      minX: Math.min(...xs) - 0.01,
+      maxX: Math.max(...xs) + 0.01,
+      minZ: Math.min(...zs) - 0.01,
+      maxZ: Math.max(...zs) + 0.01,
+    });
+  });
+}
+
+// ============ 标记点 ============
+function createMarkers() {
+  const markers = [
+    // 搜索点 (黄色)
+    { x: 115, z: 25, color: 0xffc107, label: '搜' },
+    { x: 75, z: 75, color: 0xffc107, label: '搜' },
+    { x: 85, z: 75, color: 0xffc107, label: '搜' },
+    // 搜索点 (紫色)
+    { x: 30, z: 70, color: 0x9c27b0, label: '搜' },
+    { x: 35, z: 107, color: 0x9c27b0, label: '搜' },
+    { x: 170, z: 100, color: 0x9c27b0, label: '搜' },
+    { x: 185, z: 145, color: 0x9c27b0, label: '搜' },
+    // 搜索点 (橙色)
+    { x: 30, z: 155, color: 0xff9800, label: '搜' },
+    { x: 100, z: 155, color: 0xff9800, label: '搜' },
+    // 出入口标记 (绿色)
+    { x: 0, z: 60, color: 0x4caf50, label: '出', scale: 1.5 },
+    { x: 0, z: 135, color: 0x4caf50, label: '出', scale: 1.5 },
+    { x: 260, z: 65, color: 0x4caf50, label: '出', scale: 1.5 },
+    { x: 240, z: 190, color: 0x4caf50, label: '出', scale: 1.5 },
+    // 撤离点 (红色/橙色 菱形)
+    { x: 0, z: 40, color: 0xff5722, label: '撤', scale: 1.5 },
+    { x: 260, z: 40, color: 0xff5722, label: '撤', scale: 1.5 },
+    { x: 30, z: 195, color: 0xff5722, label: '撤', scale: 1.5 },
+    { x: 220, z: 195, color: 0xff5722, label: '撤', scale: 1.5 },
+    // Boss标记 (红色)
+    { x: 115, z: 85, color: 0xf44336, label: 'BOSS', scale: 1.2 },
+    { x: 235, z: 145, color: 0xf44336, label: 'BOSS', scale: 1.2 },
+  ];
+
+  markers.forEach(m => {
+    const s = m.scale || 1;
+    // 底座柱
+    const pGeo = new THREE.CylinderGeometry(0.8 * s, 0.8 * s, 0.3, 16);
+    const pMat = new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 0.3 });
+    const pillar = new THREE.Mesh(pGeo, pMat);
+    pillar.position.set(m.x, 0.15, m.z);
+    scene.add(pillar);
+
+    // 发光球
+    const sGeo = new THREE.SphereGeometry(0.5 * s, 16, 16);
+    const sMat = new THREE.MeshStandardMaterial({ color: m.color, emissive: m.color, emissiveIntensity: 0.5 });
+    const sphere = new THREE.Mesh(sGeo, sMat);
+    sphere.position.set(m.x, 2.5, m.z);
+    scene.add(sphere);
+
+    // 连接杆
+    const lGeo = new THREE.CylinderGeometry(0.05, 0.05, 2, 8);
+    const lMat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+    const line = new THREE.Mesh(lGeo, lMat);
+    line.position.set(m.x, 1.4, m.z);
+    scene.add(line);
+  });
+}
+
+// ============ 区域标签 ============
+const areaLabels = [
+  { x: 30, z: 30, name: 'B1区域' },
+  { x: 95, z: 30, name: '仓库' },
+  { x: 32, z: 115, name: 'C2安全屋' },
+  { x: 32, z: 78, name: '安全C区' },
+  { x: 115, z: 75, name: 'D1 Boss楼' },
+  { x: 170, z: 75, name: 'D2医院' },
+  { x: 222, z: 75, name: 'E1检查站' },
+  { x: 180, z: 142, name: 'F1港口' },
+  { x: 234, z: 140, name: 'F2 Boss屋' },
+  { x: 200, z: 105, name: '极危F区' },
+  { x: 35, z: 157, name: '搜索区' },
+  { x: 112, z: 155, name: '中下建筑' },
+];
+
+function getPlayerArea(px, pz) {
+  for (const a of areaLabels) {
+    const dist = Math.sqrt((px - a.x) ** 2 + (pz - a.z) ** 2);
+    if (dist < 25) return a.name;
+  }
+  return '户外';
+}
+
+// ============ 玩家 ============
+function createPlayer() {
+  const group = new THREE.Group();
+
+  // 身体 - 圆柱体
+  const bodyGeo = new THREE.CylinderGeometry(PLAYER_RADIUS, PLAYER_RADIUS, PLAYER_HEIGHT - 0.3, 16);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x2196f3, roughness: 0.4, metalness: 0.2 });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = (PLAYER_HEIGHT - 0.3) / 2;
+  body.castShadow = true;
+  group.add(body);
+
+  // 头部 - 球体
+  const headGeo = new THREE.SphereGeometry(0.25, 16, 16);
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x1565c0, roughness: 0.4 });
+  const head = new THREE.Mesh(headGeo, headMat);
+  head.position.y = PLAYER_HEIGHT - 0.1;
+  head.castShadow = true;
+  group.add(head);
+
+  // 方向指示 - 小锥体
+  const dirGeo = new THREE.ConeGeometry(0.1, 0.3, 8);
+  const dirMat = new THREE.MeshStandardMaterial({ color: 0xff5722, emissive: 0xff3300, emissiveIntensity: 0.3 });
+  const dirIndicator = new THREE.Mesh(dirGeo, dirMat);
+  dirIndicator.position.set(0, PLAYER_HEIGHT * 0.6, -PLAYER_RADIUS - 0.15);
+  dirIndicator.rotation.x = -Math.PI / 2;
+  group.add(dirIndicator);
+
+  group.position.set(30, 0, 60); // 出生点在左侧出入口附近
+  scene.add(group);
+  player = group;
+}
+
+// ============ 碰撞检测 ============
+function checkCollision(x, z) {
+  const r = PLAYER_RADIUS + 0.05;
+  for (const w of walls) {
+    if (x + r > w.minX && x - r < w.maxX && z + r > w.minZ && z - r < w.maxZ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ============ 视角切换 ============
+function toggleView() {
+  isFirstPerson = !isFirstPerson;
+  document.getElementById('viewMode').textContent =
+    '视角：' + (isFirstPerson ? '第一人称' : '第三人称俯视');
+  document.getElementById('crosshair').style.display = isFirstPerson ? 'block' : 'none';
+}
+
+// ============ 鼠标移动 ============
+function onMouseMove(e) {
+  if (!isLocked) return;
+  yaw -= e.movementX * 0.002;
+  pitch -= e.movementY * 0.002;
+  pitch = Math.max(-Math.PI / 2 + 0.1, Math.min(Math.PI / 2 - 0.1, pitch));
+}
+
+// ============ 窗口调整 ============
+function onResize() {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// ============ 小地图 ============
+function setupMinimap() {
+  const canvas = document.getElementById('minimap');
+  canvas.width = 200;
+  canvas.height = 200;
+  minimapCtx = canvas.getContext('2d');
+}
+
+function drawMinimap() {
+  const ctx = minimapCtx;
+  const w = 200, h = 200;
+  const scale = 0.7; // 缩放比例
+  const px = player.position.x;
+  const pz = player.position.z;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, w, h);
+
+  // 区域
+  ctx.globalAlpha = 0.3;
+  areas.forEach(a => {
+    ctx.fillStyle = '#' + a.color.toString(16).padStart(6, '0');
+    ctx.fillRect(
+      (a.x - px) * scale + w / 2,
+      (a.z - pz) * scale + h / 2,
+      a.w * scale,
+      a.h * scale
+    );
+  });
+  ctx.globalAlpha = 1;
+
+  // 墙壁
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 1;
+  const wallDefs = buildMapWalls();
+  wallDefs.forEach(def => {
+    const sx = (def.x1 - px) * scale + w / 2;
+    const sy = (def.z1 - pz) * scale + h / 2;
+    const ex = (def.x2 - px) * scale + w / 2;
+    const ey = (def.z2 - pz) * scale + h / 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+  });
+
+  // 玩家点
+  ctx.fillStyle = '#4fc3f7';
+  ctx.beginPath();
+  ctx.arc(w / 2, h / 2, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 方向指示
+  ctx.strokeStyle = '#ff5722';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, h / 2);
+  ctx.lineTo(w / 2 + Math.sin(-yaw) * 12, h / 2 + Math.cos(-yaw) * -12);
+  ctx.stroke();
+}
+
+// ============ 动画循环 ============
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (isLocked) {
+    // 移动
+    const speed = keys['ShiftLeft'] || keys['ShiftRight'] ? RUN_SPEED : MOVE_SPEED;
+    let moveX = 0, moveZ = 0;
+
+    if (keys['KeyW']) { moveX -= Math.sin(yaw); moveZ -= Math.cos(yaw); }
+    if (keys['KeyS']) { moveX += Math.sin(yaw); moveZ += Math.cos(yaw); }
+    if (keys['KeyA']) { moveX -= Math.cos(yaw); moveZ += Math.sin(yaw); }
+    if (keys['KeyD']) { moveX += Math.cos(yaw); moveZ -= Math.sin(yaw); }
+
+    // 归一化
+    const len = Math.sqrt(moveX * moveX + moveZ * moveZ);
+    if (len > 0) {
+      moveX = (moveX / len) * speed * dt;
+      moveZ = (moveZ / len) * speed * dt;
+
+      // 分轴碰撞检测
+      const newX = player.position.x + moveX;
+      const newZ = player.position.z + moveZ;
+
+      if (!checkCollision(newX, player.position.z)) {
+        player.position.x = newX;
+      }
+      if (!checkCollision(player.position.x, newZ)) {
+        player.position.z = newZ;
+      }
+    }
+
+    // 旋转玩家模型
+    player.rotation.y = yaw;
+
+    // 更新摄像机
+    if (isFirstPerson) {
+      // 第一人称
+      camera.position.set(
+        player.position.x,
+        player.position.y + PLAYER_HEIGHT - 0.2,
+        player.position.z
+      );
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = yaw;
+      camera.rotation.x = pitch;
+      camera.rotation.z = 0;
+
+      // 隐藏玩家模型
+      player.visible = false;
+    } else {
+      // 第三人称俯视
+      const camHeight = 35;
+      const camBack = 15;
+      camera.position.set(
+        player.position.x - Math.sin(yaw) * camBack,
+        camHeight,
+        player.position.z - Math.cos(yaw) * camBack
+      );
+      camera.lookAt(player.position.x, 0, player.position.z);
+
+      player.visible = true;
+    }
+
+    // 更新 HUD
+    const posEl = document.getElementById('posInfo');
+    posEl.textContent = `位置：${Math.round(player.position.x)}, ${Math.round(player.position.z)}`;
+    const areaEl = document.getElementById('areaInfo');
+    areaEl.textContent = `区域：${getPlayerArea(player.position.x, player.position.z)}`;
+
+    // 更新小地图
+    drawMinimap();
+  }
+
+  renderer.render(scene, camera);
+}
+
+// 启动
+init();
+</script>
+</body>
+</html>
